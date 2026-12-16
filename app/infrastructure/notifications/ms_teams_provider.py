@@ -2,6 +2,7 @@ import httpx
 from typing import Dict, Any, Optional
 from tenacity import retry, stop_after_attempt, wait_exponential
 from app.domain.interfaces.notification_provider import INotificationProvider
+from app.core.config import settings
 
 
 class MSTeamsNotificationProvider(INotificationProvider):
@@ -10,10 +11,12 @@ class MSTeamsNotificationProvider(INotificationProvider):
     """
 
     def __init__(self, webhook_url: Optional[str] = None):
-        self.webhook_url = webhook_url or "https://outlook.office.com/webhook/mock"
+        self.webhook_url = webhook_url or settings.TEAMS_WEBHOOK_URL
 
     @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=10))
     async def send_alert(self, title: str, message: str, severity: str, metadata: Optional[Dict[str, Any]] = None) -> bool:
+        if not self.webhook_url:
+            return False
         card = {
             "@type": "MessageCard",
             "@context": "http://schema.org/extensions",
@@ -33,6 +36,8 @@ class MSTeamsNotificationProvider(INotificationProvider):
 
     @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=10))
     async def send_report(self, report_title: str, report_markdown: str, recipient: str) -> bool:
+        if not self.webhook_url:
+            return False
         card = {
             "@type": "MessageCard",
             "summary": report_title,

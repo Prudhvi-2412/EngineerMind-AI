@@ -37,6 +37,7 @@ async def analyze_pr_risk(
         "repo_name": payload.repo_name,
         "pr_title": payload.pr_title,
         "author_email": payload.author_email,
+        "org_id": str(current_user.org_id),
         "additions": payload.additions,
         "deletions": payload.deletions,
         "changed_files": payload.changed_files,
@@ -79,6 +80,7 @@ async def analyze_architecture(
 
     initial_state = {
         "repo_name": payload.repo_name,
+        "org_id": str(current_user.org_id),
         "file_tree": payload.file_tree,
         "dependencies": payload.dependencies,
         "code_snippets": payload.code_snippets,
@@ -166,6 +168,7 @@ async def predict_incident(
 
     initial_state = {
         "service_name": payload.service_name,
+        "org_id": str(current_user.org_id),
         "time_window_minutes": payload.time_window_minutes,
         "prometheus_metrics": payload.prometheus_metrics,
         "grafana_alerts": payload.grafana_alerts,
@@ -209,6 +212,7 @@ async def analyze_developer_insights(
 
     initial_state = {
         "developer_email": payload.developer_email,
+        "org_id": str(current_user.org_id),
         "time_window_days": payload.time_window_days,
         "neo4j_session": session,
         "code_ownership_matrix": {},

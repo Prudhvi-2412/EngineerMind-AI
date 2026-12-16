@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/context/auth-context";
 import { apiClient } from "@/lib/api-client";
 import { TokenResponse } from "@/types/auth";
 import { Sparkles, AlertCircle } from "lucide-react";
 
-export default function OAuthCallbackPage() {
+function OAuthCallbackContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { setAuthTokens } = useAuth();
@@ -16,16 +16,23 @@ export default function OAuthCallbackPage() {
   useEffect(() => {
     const code = searchParams.get("code");
     const provider = searchParams.get("provider") || "github";
+    const state = searchParams.get("state");
+    const expectedState = sessionStorage.getItem("oauth_state");
 
     if (!code) {
       setError("Authorization code is missing from OAuth callback.");
       return;
     }
+    if (!state || !expectedState || state !== expectedState) {
+      setError("OAuth state validation failed. Please restart sign in.");
+      return;
+    }
+    sessionStorage.removeItem("oauth_state");
 
     const exchangeCode = async () => {
       try {
         const { data } = await apiClient.get<TokenResponse>(
-          `/auth/oauth/${provider}/callback?code=${code}`
+          `/auth/oauth/${provider}/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`
         );
         await setAuthTokens(data.access_token, data.refresh_token);
         router.push("/dashboard");
@@ -63,4 +70,8 @@ export default function OAuthCallbackPage() {
       )}
     </div>
   );
+}
+
+export default function OAuthCallbackPage() {
+  return <Suspense fallback={<div className="min-h-screen bg-slate-950" />}><OAuthCallbackContent /></Suspense>;
 }

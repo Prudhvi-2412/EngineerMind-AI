@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
+import { apiClient } from "@/lib/api-client";
 import { Bot, Send, Sparkles, ShieldCheck, Database, GitPullRequest, Layers, Network, User } from "lucide-react";
 
 interface ChatMessage {
@@ -24,17 +25,11 @@ export default function EngineeringChatPage() {
 
   const chatMutation = useMutation({
     mutationFn: async (userQuery: string) => {
-      // Simulated API response or live fetch
-      return {
+      const response = await apiClient.post("/chat/message", {
         user_query: userQuery,
-        intent_category: "repository",
-        assistant_response: `### Grounded Analysis & Answer\n\nBased on factual data from your **Neo4j Knowledge Graph** and **GitHub Integration**:\n\n- **Target Entity:** \`PR-2048\` in \`acme/payment-service\`\n- **Touched Microservices:** \`payment-service\`, \`billing-service\`\n- **Databases at Risk:** \`payment_db\`\n\n#### Recommended Next Steps\n- Ensure database migrations on \`payment_db\` are run in pre-deploy phase.\n- Request mandatory review from \`sre-lead@company.com\` before merging.`,
-        confidence_score: 98.5,
-        grounded_evidence: [
-          { source: "Neo4j Knowledge Graph", entity: "PullRequest:PR-2048", fact: "Touches payment-service & billing-service; database payment_db at risk." },
-          { source: "GitHub Integration", entity: "Repo:acme/payment-service", fact: "Python FastAPI repo on main branch with 6 active PRs." }
-        ]
-      };
+        chat_history: messages.slice(-10).map(({ sender, text }) => ({ role: sender, content: text })),
+      });
+      return response.data;
     },
     onSuccess: (data: { assistant_response: string; grounded_evidence: Array<{ source: string; entity: string; fact: string }> }) => {
       setMessages((prev: ChatMessage[]) => [

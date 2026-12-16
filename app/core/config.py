@@ -1,7 +1,9 @@
 import os
 from typing import List, Optional
-from pydantic import AnyHttpUrl, field_validator
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import model_validator
+import uuid
 
 
 class Settings(BaseSettings):
@@ -9,6 +11,7 @@ class Settings(BaseSettings):
     VERSION: str = "1.0.0"
     API_V1_STR: str = "/api/v1"
     DEBUG: bool = False
+    ENVIRONMENT: str = "development"
 
     # Security & JWT
     JWT_SECRET_KEY: str = "SUPER_SECRET_CHANGE_ME_IN_PRODUCTION_0987654321"
@@ -60,31 +63,65 @@ class Settings(BaseSettings):
     # OpenAI AI Agent Settings
     OPENAI_API_KEY: str = "sk-placeholder_openai_api_key_12345"
     OPENAI_MODEL: str = "gpt-4o"
+    INTEGRATION_ENCRYPTION_KEY: str = ""
 
     # GitHub App & OAuth Configuration
-    GITHUB_CLIENT_ID: str = "placeholder_github_client_id"
-    GITHUB_CLIENT_SECRET: str = "placeholder_github_client_secret"
+    GITHUB_CLIENT_ID: str = ""
+    GITHUB_CLIENT_SECRET: str = ""
     GITHUB_REDIRECT_URI: str = "http://localhost:3000/oauth/callback?provider=github"
     GITHUB_APP_ID: str = "123456"
     GITHUB_APP_PRIVATE_KEY: str = ""
-    GITHUB_WEBHOOK_SECRET: str = "super_secret_webhook_key_12345"
+    GITHUB_WEBHOOK_SECRET: str = ""
+    SLACK_SIGNING_SECRET: str = ""
+    SLACK_WEBHOOK_URL: str = ""
+    TEAMS_WEBHOOK_URL: str = ""
+    GITHUB_NOTIFICATION_TOKEN: str = ""
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_EMAIL: str = ""
+    NOTIFICATION_EMAILS: List[str] = []
+    JIRA_WEBHOOK_TOKEN: str = ""
+    JIRA_STORY_POINTS_FIELD: str = "customfield_10016"
+    PROMETHEUS_WEBHOOK_TOKEN: str = ""
+    GRAFANA_WEBHOOK_TOKEN: str = ""
+    TELEMETRY_ORG_ID: Optional[uuid.UUID] = None
 
     # Google OAuth
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
-    GOOGLE_REDIRECT_URI: str = "http://localhost:8000/api/v1/auth/oauth/google/callback"
+    GOOGLE_REDIRECT_URI: str = "http://localhost:3000/oauth/callback?provider=google"
 
     # Microsoft OAuth
     MICROSOFT_CLIENT_ID: str = ""
     MICROSOFT_CLIENT_SECRET: str = ""
     MICROSOFT_TENANT_ID: str = "common"
-    MICROSOFT_REDIRECT_URI: str = "http://localhost:8000/api/v1/auth/oauth/microsoft/callback"
+    MICROSOFT_REDIRECT_URI: str = "http://localhost:3000/oauth/callback?provider=microsoft"
 
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
         case_sensitive=True
     )
+
+    @model_validator(mode="after")
+    def validate_production_secrets(self):
+        if self.ENVIRONMENT.lower() in {"production", "prod"}:
+            invalid = [
+                name for name, value in (
+                    ("JWT_SECRET_KEY", self.JWT_SECRET_KEY),
+                    ("JWT_REFRESH_SECRET_KEY", self.JWT_REFRESH_SECRET_KEY),
+                    ("POSTGRES_PASSWORD", self.POSTGRES_PASSWORD),
+                    ("NEO4J_PASSWORD", self.NEO4J_PASSWORD),
+                    ("GITHUB_WEBHOOK_SECRET", self.GITHUB_WEBHOOK_SECRET),
+                    ("INTEGRATION_ENCRYPTION_KEY", self.INTEGRATION_ENCRYPTION_KEY),
+                )
+                if not value or "CHANGE_ME" in value or "placeholder" in value.lower() or "REPLACE_ME" in value
+            ]
+            if invalid:
+                raise ValueError("Production secrets must be set to non-placeholder values: " + ", ".join(invalid))
+        return self
 
 
 settings = Settings()

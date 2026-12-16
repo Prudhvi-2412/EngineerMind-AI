@@ -134,6 +134,38 @@ jobs:
           method: kubeconfig
           kubeconfig: ${{ secrets.KUBECONFIG }}
 
+      - name: Provision deployment secrets from GitHub Actions secrets
+        env:
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          NEO4J_PASSWORD: ${{ secrets.NEO4J_PASSWORD }}
+          JWT_SECRET_KEY: ${{ secrets.JWT_SECRET_KEY }}
+          JWT_REFRESH_SECRET_KEY: ${{ secrets.JWT_REFRESH_SECRET_KEY }}
+          INTEGRATION_ENCRYPTION_KEY: ${{ secrets.INTEGRATION_ENCRYPTION_KEY }}
+          GITHUB_WEBHOOK_SECRET: ${{ secrets.GITHUB_WEBHOOK_SECRET }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GITHUB_CLIENT_SECRET: ${{ secrets.GITHUB_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          kubectl apply -f k8s/00-namespace.yaml
+          : "${POSTGRES_PASSWORD:?GitHub secret POSTGRES_PASSWORD is required}"
+          : "${NEO4J_PASSWORD:?GitHub secret NEO4J_PASSWORD is required}"
+          : "${JWT_SECRET_KEY:?GitHub secret JWT_SECRET_KEY is required}"
+          : "${JWT_REFRESH_SECRET_KEY:?GitHub secret JWT_REFRESH_SECRET_KEY is required}"
+          : "${INTEGRATION_ENCRYPTION_KEY:?GitHub secret INTEGRATION_ENCRYPTION_KEY is required}"
+          : "${GITHUB_WEBHOOK_SECRET:?GitHub secret GITHUB_WEBHOOK_SECRET is required}"
+          kubectl create secret generic engineering-os-secrets -n engineering-os \
+            --from-literal=POSTGRES_USER=postgres \
+            --from-literal=POSTGRES_PASSWORD="$POSTGRES_PASSWORD" \
+            --from-literal=NEO4J_USER=neo4j \
+            --from-literal=NEO4J_PASSWORD="$NEO4J_PASSWORD" \
+            --from-literal=JWT_SECRET_KEY="$JWT_SECRET_KEY" \
+            --from-literal=JWT_REFRESH_SECRET_KEY="$JWT_REFRESH_SECRET_KEY" \
+            --from-literal=INTEGRATION_ENCRYPTION_KEY="$INTEGRATION_ENCRYPTION_KEY" \
+            --from-literal=GITHUB_WEBHOOK_SECRET="$GITHUB_WEBHOOK_SECRET" \
+            --from-literal=OPENAI_API_KEY="${OPENAI_API_KEY:-}" \
+            --from-literal=GITHUB_CLIENT_SECRET="${GITHUB_CLIENT_SECRET:-}" \
+            --dry-run=client -o yaml | kubectl apply -f -
+
       - name: Apply Kubernetes Manifests
         run: |
           kubectl apply -f k8s/00-namespace.yaml
@@ -145,6 +177,14 @@ jobs:
           kubectl apply -f k8s/06-ingress.yaml
           kubectl apply -f k8s/07-hpa.yaml
 
+      - name: Set deployment image tags
+        run: |
+          REPO_LC="${GITHUB_REPOSITORY,,}"
+          kubectl set image deployment/backend backend=${{ env.REGISTRY }}/${REPO_LC}/backend:${GITHUB_SHA} -n engineering-os
+          kubectl set image deployment/celery-worker celery-worker=${{ env.REGISTRY }}/${REPO_LC}/backend:${GITHUB_SHA} -n engineering-os
+          kubectl set image deployment/celery-beat celery-beat=${{ env.REGISTRY }}/${REPO_LC}/backend:${GITHUB_SHA} -n engineering-os
+          kubectl set image deployment/frontend frontend=${{ env.REGISTRY }}/${REPO_LC}/frontend:${GITHUB_SHA} -n engineering-os
+
       - name: Verify Backend Rollout
         run: |
           kubectl rollout status deployment/backend -n engineering-os --timeout=180s
@@ -152,6 +192,11 @@ jobs:
       - name: Verify Frontend Rollout
         run: |
           kubectl rollout status deployment/frontend -n engineering-os --timeout=180s
+
+      - name: Verify asynchronous processing rollouts
+        run: |
+          kubectl rollout status deployment/celery-worker -n engineering-os --timeout=180s
+          kubectl rollout status deployment/celery-beat -n engineering-os --timeout=180s
 
   # ========================================================
   # JOB 5: Automated Rollback on Deployment Failure

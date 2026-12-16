@@ -27,6 +27,7 @@ async def chat_with_engineering_assistant(
 
     initial_state = {
         "user_query": payload.user_query,
+        "org_id": current_user.org_id,
         "chat_history": payload.chat_history,
         "neo4j_session": neo4j_session,
         "db_session": db_session,

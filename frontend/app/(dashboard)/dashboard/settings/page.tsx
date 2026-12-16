@@ -1,103 +1,11 @@
 "use client";
+import { FormEvent, useEffect, useState } from "react";
+import { apiClient } from "@/lib/api-client";
+import { Settings, Radio } from "lucide-react";
 
-import { useAuth } from "@/context/auth-context";
-import { Settings, Shield, Key, Bell, Database, Radio, CheckCircle2 } from "lucide-react";
-
-export default function SettingsDashboardPage() {
-  const { user, org } = useAuth();
-
-  return (
-    <div className="space-y-6 max-w-4xl">
-      <div>
-        <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-          <Settings className="h-6 w-6 text-indigo-400" />
-          Workspace & Integrations Settings
-        </h1>
-        <p className="text-sm text-slate-400 mt-1">
-          Manage system configurations, webhook endpoints, and hybrid database persistences.
-        </p>
-      </div>
-
-      {/* Connected Integrations Card */}
-      <div className="bg-slate-900/80 border border-slate-800 p-6 rounded-2xl space-y-4">
-        <h3 className="font-bold text-white text-base flex items-center gap-2">
-          <Radio className="h-5 w-5 text-indigo-400" />
-          Multi-Source Telemetry Integrations
-        </h3>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-          <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between">
-            <div>
-              <h4 className="font-bold text-white">GitHub Integration</h4>
-              <p className="text-slate-400">OAuth & Webhooks</p>
-            </div>
-            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-              CONNECTED
-            </span>
-          </div>
-
-          <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between">
-            <div>
-              <h4 className="font-bold text-white">Jira Software</h4>
-              <p className="text-slate-400">Issue Webhook Collector</p>
-            </div>
-            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-              CONNECTED
-            </span>
-          </div>
-
-          <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between">
-            <div>
-              <h4 className="font-bold text-white">Slack App</h4>
-              <p className="text-slate-400">Event Subscriptions</p>
-            </div>
-            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-              CONNECTED
-            </span>
-          </div>
-
-          <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between">
-            <div>
-              <h4 className="font-bold text-white">Prometheus / Grafana</h4>
-              <p className="text-slate-400">Alertmanager Webhook</p>
-            </div>
-            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-              CONNECTED
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Persistence Drivers Status Card */}
-      <div className="bg-slate-900/80 border border-slate-800 p-6 rounded-2xl space-y-4">
-        <h3 className="font-bold text-white text-base flex items-center gap-2">
-          <Database className="h-5 w-5 text-emerald-400" />
-          Persistence Infrastructure
-        </h3>
-
-        <div className="space-y-3 text-xs">
-          <div className="flex items-center justify-between p-3.5 rounded-xl bg-slate-950 border border-slate-800">
-            <span className="text-slate-300 font-mono">PostgreSQL / TimescaleDB</span>
-            <span className="text-emerald-400 font-bold flex items-center gap-1">
-              <CheckCircle2 className="h-4 w-4" /> Healthy (AsyncPG Pool Active)
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between p-3.5 rounded-xl bg-slate-950 border border-slate-800">
-            <span className="text-slate-300 font-mono">Neo4j Enterprise Graph</span>
-            <span className="text-emerald-400 font-bold flex items-center gap-1">
-              <CheckCircle2 className="h-4 w-4" /> Bolt Protocol Active (bolt://localhost:7687)
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between p-3.5 rounded-xl bg-slate-950 border border-slate-800">
-            <span className="text-slate-300 font-mono">Redis Distributed Cache & Queue</span>
-            <span className="text-emerald-400 font-bold flex items-center gap-1">
-              <CheckCircle2 className="h-4 w-4" /> Celery Workers Listening
-            </span>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
+type Integration={provider:string;configured:boolean;enabled:boolean};
+const help:Record<string,string>={github:"GitHub App ID, client ID/secret, private key and webhook secret",jira:"Jira base URL, account email, API token and webhook token",slack:"Slack signing secret and bot token",prometheus:"Prometheus Alertmanager webhook token and endpoint",grafana:"Grafana service account token and webhook token",openai:"OpenAI API key and model",smtp:"SMTP host, port, username, password and sender",teams:"Microsoft Teams incoming webhook URL"};
+export default function SettingsDashboardPage(){const[items,setItems]=useState<Integration[]>([]);const[selected,setSelected]=useState("github");const[json,setJson]=useState("{} ");const[error,setError]=useState("");const[message,setMessage]=useState("");const[loading,setLoading]=useState(true);const[saving,setSaving]=useState(false);
+async function refresh(){setLoading(true);try{const{data}=await apiClient.get("/integrations");setItems(data)}catch{setError("Could not load integration status.")}finally{setLoading(false)}}useEffect(()=>{refresh()},[]);
+async function save(e:FormEvent){e.preventDefault();setError("");setMessage("");setSaving(true);try{let config:Record<string,string>;try{config=JSON.parse(json)}catch{throw new Error("Enter valid JSON key/value pairs.")}await apiClient.put(`/integrations/${selected}`,{config,enabled:true});setMessage(`${selected} credentials encrypted and saved for this workspace.`);setJson("{}");await refresh()}catch(err){setError(err instanceof Error?err.message:"Could not save integration. Workspace administrator access may be required.")}finally{setSaving(false)}}
+return <main className="max-w-4xl space-y-6"><header><h1 className="flex items-center gap-2 text-2xl font-bold text-white"><Settings className="text-indigo-400"/>Workspace integrations</h1><p className="mt-2 text-sm text-slate-400">Credentials are encrypted at rest and scoped to your organization. Existing values are never returned by the API.</p></header><section className="rounded-2xl border border-slate-800 bg-slate-900 p-5"><h2 className="mb-4 flex items-center gap-2 font-bold text-white"><Radio className="text-indigo-400"/>Connection status</h2>{loading?<p className="text-sm text-slate-400">Loading integrations…</p>:<div className="grid gap-3 sm:grid-cols-2">{items.map(x=><button key={x.provider} onClick={()=>setSelected(x.provider)} className={`rounded-xl border p-4 text-left ${selected===x.provider?"border-indigo-500":"border-slate-800"}`}><span className="font-semibold capitalize text-white">{x.provider}</span><span className={`mt-1 block text-xs ${x.configured&&x.enabled?"text-emerald-400":"text-amber-400"}`}>{x.configured&&x.enabled?"Credentials saved":"Setup required"}</span></button>)}</div>}</section><form onSubmit={save} className="space-y-3 rounded-2xl border border-slate-800 bg-slate-900 p-5"><h2 className="font-bold capitalize text-white">Configure {selected}</h2><p className="text-xs text-slate-400">{help[selected]}. Submit a JSON object of provider fields. Values are write-only.</p><textarea value={json} onChange={e=>setJson(e.target.value)} rows={7} aria-label="Integration credentials JSON" className="w-full rounded-lg border border-slate-700 bg-slate-950 p-3 font-mono text-sm text-white" placeholder='{"token":"..."}'/><button disabled={saving} className="rounded-lg bg-indigo-600 px-4 py-2 text-white disabled:opacity-50">{saving?"Saving…":"Save encrypted credentials"}</button>{error&&<p role="alert" className="text-sm text-rose-300">{error}</p>}{message&&<p role="status" className="text-sm text-emerald-300">{message}</p>}</form><p className="text-xs text-slate-500">Provider credentials are stored per workspace. Incoming webhook and notification adapters still require provider-specific setup in the deployment.</p></main>}

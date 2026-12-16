@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { apiClient } from "@/lib/api-client";
 import {
   Sparkles,
   TrendingUp,
@@ -19,25 +20,26 @@ import {
 export default function EngineeringHealthDashboardPage() {
   const { data: health, isLoading } = useQuery({
     queryKey: ["engineering-health-dashboard-data"],
-    queryFn: async () => ({
-      engineeringScore: 88.5,
-      deploymentSuccessRate: 97.8,
-      sprintHealthScore: 84.2,
-      incidentRiskScore: 12.4,
-      technicalDebtScore: 24.0,
-      cloudCostMonthly: 14250.0,
-      cloudCostChangePercent: -4.5,
-      topContributors: [
-        { name: "Alex Rivera", email: "alex.lead@company.com", commitsCount: 48, prsMerged: 12, impactScore: 94.5 },
-        { name: "Sarah Chen", email: "sarah.dev@company.com", commitsCount: 36, prsMerged: 9, impactScore: 89.0 },
-        { name: "Marcus Vance", email: "marcus.eng@company.com", commitsCount: 29, prsMerged: 7, impactScore: 82.0 },
-      ],
-      recentEvents: [
-        { eventId: "evt-101", source: "github", eventType: "pull_request.merged", timestamp: "10 mins ago", summary: "PR-2048 merged into payment-service main branch" },
-        { eventId: "evt-102", source: "prometheus", eventType: "alert.resolved", timestamp: "25 mins ago", summary: "HighMemoryUsage alert resolved on auth-service" },
-        { eventId: "evt-103", source: "jira", eventType: "issue.updated", timestamp: "42 mins ago", summary: "ENG-104 moved to In Progress by Sarah Chen" },
-      ],
-    }),
+    queryFn: async () => {
+      const { data } = await apiClient.get("/health/dashboard");
+      return {
+        engineeringScore: data.engineering_score,
+        deploymentSuccessRate: data.deployment_success_rate,
+        sprintHealthScore: data.sprint_health_score,
+        incidentRiskScore: data.incident_risk_score,
+        technicalDebtScore: data.technical_debt_score,
+        cloudCostMonthly: data.cloud_cost_monthly,
+        cloudCostChangePercent: data.cloud_cost_change_percent,
+        topContributors: data.top_contributors.map((c: any) => ({
+          name: c.name, email: c.email, commitsCount: c.commits_count,
+          prsMerged: c.prs_merged, impactScore: c.impact_score,
+        })),
+        recentEvents: data.recent_events.map((e: any) => ({
+          eventId: e.event_id, source: e.source, eventType: e.event_type,
+          timestamp: e.timestamp, summary: e.summary,
+        })),
+      };
+    },
   });
 
   return (
@@ -58,7 +60,7 @@ export default function EngineeringHealthDashboardPage() {
         <div className="px-6 py-3 rounded-2xl bg-slate-900/90 border border-indigo-500/40 text-center shadow-inner">
           <span className="text-xs text-slate-400 font-medium block">Overall Engineering Score</span>
           <span className="text-3xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-indigo-400">
-            {health?.engineeringScore} / 100
+            {health?.engineeringScore ?? "—"} / 100
           </span>
         </div>
       </div>
@@ -73,7 +75,7 @@ export default function EngineeringHealthDashboardPage() {
               <Zap className="h-4 w-4" />
             </div>
           </div>
-          <h2 className="text-2xl font-bold text-white">{health?.deploymentSuccessRate}%</h2>
+          <h2 className="text-2xl font-bold text-white">{health?.deploymentSuccessRate ?? "—"}{health?.deploymentSuccessRate != null ? "%" : ""}</h2>
           <div className="inline-flex px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
             OPTIMAL PIPELINE
           </div>
@@ -87,7 +89,7 @@ export default function EngineeringHealthDashboardPage() {
               <Activity className="h-4 w-4" />
             </div>
           </div>
-          <h2 className="text-2xl font-bold text-white">{health?.sprintHealthScore}%</h2>
+          <h2 className="text-2xl font-bold text-white">{health?.sprintHealthScore ?? "—"}{health?.sprintHealthScore != null ? "%" : ""}</h2>
           <div className="inline-flex px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
             ON TRACK
           </div>
@@ -101,7 +103,7 @@ export default function EngineeringHealthDashboardPage() {
               <ShieldCheck className="h-4 w-4" />
             </div>
           </div>
-          <h2 className="text-2xl font-bold text-emerald-400">{health?.incidentRiskScore}%</h2>
+          <h2 className="text-2xl font-bold text-emerald-400">{health?.incidentRiskScore ?? "—"}{health?.incidentRiskScore != null ? "%" : ""}</h2>
           <div className="inline-flex px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
             LOW RISK
           </div>
@@ -115,7 +117,7 @@ export default function EngineeringHealthDashboardPage() {
               <AlertTriangle className="h-4 w-4" />
             </div>
           </div>
-          <h2 className="text-2xl font-bold text-white">{health?.technicalDebtScore} / 100</h2>
+          <h2 className="text-2xl font-bold text-white">{health?.technicalDebtScore ?? "—"} / 100</h2>
           <div className="inline-flex px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20">
             MANAGEABLE DEBT
           </div>
@@ -130,10 +132,10 @@ export default function EngineeringHealthDashboardPage() {
             </div>
           </div>
           <div className="flex items-baseline justify-between">
-            <h2 className="text-2xl font-bold text-white">${health?.cloudCostMonthly.toLocaleString()}</h2>
+            <h2 className="text-2xl font-bold text-white">{health?.cloudCostMonthly != null ? "$" + health.cloudCostMonthly.toLocaleString() : "—"}</h2>
             <span className="text-xs font-bold text-emerald-400 flex items-center">
               <ArrowDownRight className="h-3 w-3" />
-              {health?.cloudCostChangePercent}%
+              {health?.cloudCostChangePercent != null ? health.cloudCostChangePercent + "%" : "Not connected"}
             </span>
           </div>
           <div className="inline-flex px-2 py-0.5 rounded text-[10px] font-bold bg-purple-500/10 text-purple-400 border border-purple-500/20">

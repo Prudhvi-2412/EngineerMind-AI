@@ -23,3 +23,10 @@ celery_app.conf.update(
         }
     }
 )
+
+celery_app.conf.beat_schedule = {
+    "recover-persisted-unpublished-events": {
+        "task": "app.tasks.github_sync_tasks.recover_unqueued_events_task",
+        "schedule": 60.0,
+    }
+}

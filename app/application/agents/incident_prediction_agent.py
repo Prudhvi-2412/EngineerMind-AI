@@ -6,11 +6,13 @@ from langchain_openai import ChatOpenAI
 from app.core.config import settings
 from app.infrastructure.persistence.neo4j.repositories.neo4j_graph_repository import Neo4jGraphRepository
 from neo4j import AsyncSession
+from app.application.agents.output_models import IncidentOutput, validate_output
 
 
 class IncidentPredictionState(TypedDict):
     # Inputs
     service_name: str
+    org_id: str
     time_window_minutes: int
     prometheus_metrics: Dict[str, Any]
     grafana_alerts: List[Dict[str, Any]]
@@ -35,10 +37,10 @@ async def node_aggregate_telemetry_and_logs(state: IncidentPredictionState) -> D
     Node 1: Evaluates Prometheus metrics, log anomaly counts, and deployment events
     """
     prom = state.get("prometheus_metrics", {})
-    cpu = prom.get("cpu_utilization_percent", 45.0)
-    memory = prom.get("memory_utilization_percent", 50.0)
-    p99_latency_ms = prom.get("p99_latency_ms", 120.0)
-    error_rate_percent = prom.get("error_rate_percent", 0.1)
+    cpu = prom.get("cpu_utilization_percent", 0.0)
+    memory = prom.get("memory_utilization_percent", 0.0)
+    p99_latency_ms = prom.get("p99_latency_ms", 0.0)
+    error_rate_percent = prom.get("error_rate_percent", 0.0)
 
     log_anomalies_count = len(state.get("log_anomalies", []))
     grafana_alerts_count = len(state.get("grafana_alerts", []))
@@ -72,13 +74,13 @@ async def node_query_dependency_blast_radius(state: IncidentPredictionState) -> 
 
     if session:
         cypher = """
-        MATCH (s:Microservice {name: $service_name})
-        OPTIONAL MATCH (other:Microservice)-[:DEPENDS_ON]->(s)
-        OPTIONAL MATCH (s)-[:USES]->(db:Database)
+        MATCH (s:Microservice {name: $service_name, org_id: $org_id})
+        OPTIONAL MATCH (other:Microservice {org_id: $org_id})-[:DEPENDS_ON]->(s)
+        OPTIONAL MATCH (s)-[:USES]->(db:Database {org_id: $org_id})
         RETURN collect(DISTINCT other.name) as downstream, collect(DISTINCT db.name) as databases
         """
         try:
-            res = await session.run(cypher, service_name=service_name)
+            res = await session.run(cypher, service_name=service_name, org_id=state["org_id"])
             record = await res.single()
             if record:
                 downstream = record["downstream"]
@@ -107,6 +109,12 @@ async def node_llm_predict_incident_and_root_cause(state: IncidentPredictionStat
     deployments = state["recent_deployments"]
     graph = state["dependency_graph_context"]
     service = state["service_name"]
+
+    evidence_present = bool(prom or alerts or logs or deployments or graph.get("downstream_services") or graph.get("databases"))
+    if not evidence_present:
+        return {"predicted_incident_risk": 0.0, "predicted_incident_level": "INSUFFICIENT_DATA",
+                "root_cause_analysis": "Insufficient evidence: no telemetry, alerts, log anomalies, deployments, or organization scoped dependency graph data were available.",
+                "affected_services": [], "mitigation_steps": ["Connect Prometheus/Grafana and ingest service dependency data before assessing risk."]}
 
     prompt = f"""
 You are the Lead SRE AI Specialist for EngineeringOS AI.
@@ -162,10 +170,7 @@ Respond ONLY in valid JSON:
             SystemMessage(content="You produce structured JSON incident risk predictions and root cause analysis."),
             HumanMessage(content=prompt)
         ])
-        content = response.content.strip()
-        if content.startswith("```json"):
-            content = content.split("```json")[1].split("```")[0].strip()
-        result = json.loads(content)
+        result = validate_output(response.content, IncidentOutput)
     except Exception as e:
         # Fallback Evaluator if OpenAI API is offline
         risk = min(98.0, state["telemetry_severity_score"])

@@ -19,7 +19,7 @@ async def sync_pr_to_graph(
     """
     Sync a Pull Request entity and touched microservices into the Neo4j Knowledge Graph.
     """
-    service = GraphSyncService(session)
+    service = GraphSyncService(session, current_user.org_id)
     await service.sync_pull_request_event(
         pr_id=payload.pr_id,
         title=payload.title,
@@ -41,7 +41,7 @@ async def get_pr_blast_radius(
     Calculate the architectural blast radius of a PR across microservices, databases, and downstream services.
     """
     repo = Neo4jGraphRepository(session)
-    result = await repo.get_pr_blast_radius(pr_id)
+    result = await repo.get_pr_blast_radius(pr_id, current_user.org_id)
     if not result:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -60,7 +60,7 @@ async def get_incident_root_cause(
     Trace an incident back through deployment, PR, and developer author in the Neo4j Knowledge Graph.
     """
     repo = Neo4jGraphRepository(session)
-    result = await repo.get_incident_root_cause(incident_id)
+    result = await repo.get_incident_root_cause(incident_id, current_user.org_id)
     if not result:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

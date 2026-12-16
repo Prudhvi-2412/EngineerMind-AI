@@ -29,7 +29,7 @@ async def list_org_users(
 @router.post("", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 async def create_user_in_org(
     payload: UserCreateRequest,
-    current_user: User = Depends(require_permission(Permission.USERS_WRITE)),
+    current_user: User = Depends(require_role([Role.ADMIN])),
     user_repo: PostgresUserRepository = Depends(get_user_repo)
 ):
     """

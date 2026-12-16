@@ -144,3 +144,19 @@ class PostgresGithubRepository:
         stmt = select(RepositoryModel).where(RepositoryModel.org_id == org_id)
         res = await self.session.execute(stmt)
         return list(res.scalars().all())
+
+    async def list_pull_requests_by_org(self, org_id: uuid.UUID) -> List[PullRequestModel]:
+        stmt = (select(PullRequestModel)
+                .join(RepositoryModel, PullRequestModel.repo_id == RepositoryModel.id)
+                .where(RepositoryModel.org_id == org_id)
+                .order_by(PullRequestModel.created_at.desc()))
+        res = await self.session.execute(stmt)
+        return list(res.scalars().all())
+
+    async def list_commits_by_org(self, org_id: uuid.UUID) -> List[CommitModel]:
+        stmt = (select(CommitModel)
+                .join(RepositoryModel, CommitModel.repo_id == RepositoryModel.id)
+                .where(RepositoryModel.org_id == org_id)
+                .order_by(CommitModel.committed_at.desc()))
+        res = await self.session.execute(stmt)
+        return list(res.scalars().all())

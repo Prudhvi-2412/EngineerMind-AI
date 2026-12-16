@@ -51,7 +51,8 @@
 git clone https://github.com/Prudhvi-2412/EngineerMind-AI.git
 cd EngineerMind-AI
 
-# 2. Start the entire platform via Docker Compose
+# 2. Configure local environment and start Docker Compose
+cp .env.example .env  # Replace the local placeholder secrets before starting
 docker-compose up -d --build
 
 # 3. Access Services:
@@ -85,6 +86,10 @@ kubectl rollout status deployment/frontend -n engineering-os
 - 📋 [Production Launch Checklist](docs/PRODUCTION_CHECKLIST.md)
 
 ---
+
+## Workspace integration credentials
+
+Set `INTEGRATION_ENCRYPTION_KEY` to a stable, random secret before deploying. Generate one with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` and store it in the deployment secret manager (GitHub Actions secret of the same name for the included workflow). Losing or rotating this key without re-encrypting stored workspace credentials makes those credentials unreadable. Workspace admins can save credentials in Settings; status responses never return secret values.
 
 ## 📄 License
 Distributed under the MIT License. See `LICENSE` for details.

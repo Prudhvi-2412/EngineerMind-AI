@@ -1,4 +1,4 @@
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
 
 
@@ -32,7 +32,7 @@ class AnalyzeArchitectureRequest(BaseModel):
 class ArchitectureReviewResponse(BaseModel):
     repo_name: str
     tech_debt_score: float
-    clean_arch_compliance_score: float
+    clean_arch_compliance_score: Optional[float] = None
     circular_dependencies_count: int
     god_classes_count: int
     architecture_report: str
@@ -98,9 +98,9 @@ class DeveloperInsightResponse(BaseModel):
     developer_email: str
     code_ownership_matrix: Dict[str, float]
     domain_expertise_tags: List[str]
-    knowledge_distribution_score: float
-    review_quality_score: float
-    weekly_workload_hours: float
+    knowledge_distribution_score: Optional[float] = None
+    review_quality_score: Optional[float] = None
+    weekly_workload_hours: Optional[float] = None
     burnout_risk_score: float
     burnout_risk_level: str
     burnout_indicators: List[str]

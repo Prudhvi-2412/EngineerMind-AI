@@ -10,6 +10,10 @@ async def is_duplicate_event(delivery_id: str, ttl_seconds: int = 86400) -> bool
     Uses Redis atomic SETNX for ultra-fast distributed lock & deduplication.
     """
     key = f"event_dedup:{delivery_id}"
-    # SET key value NX EX seconds -> Returns True if set (new event), None/False if already set (duplicate)
-    is_new = await redis_client.set(name=key, value="1", nx=True, ex=ttl_seconds)
-    return not is_new
+    # A cache hit is a fast duplicate path. We only mark a delivery after the
+    # durable PostgreSQL insert succeeds, so transient DB failures remain retryable.
+    return bool(await redis_client.exists(key))
+
+
+async def mark_event_seen(delivery_id: str, ttl_seconds: int = 86400) -> None:
+    await redis_client.set(name=f"event_dedup:{delivery_id}", value="1", ex=ttl_seconds)

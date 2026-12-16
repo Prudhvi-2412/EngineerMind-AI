@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { apiClient } from "@/lib/api-client";
 import {
   BarChart3,
   Download,
@@ -20,71 +21,30 @@ export default function AnalyticsDashboardPage() {
 
   const { data: analytics, isLoading } = useQuery({
     queryKey: ["analytics-trends-data", timeframe],
-    queryFn: async () => ({
-      timeframe,
-      velocityTrend: [
-        { date: "Jul 01", pts: 38 },
-        { date: "Jul 05", pts: 42 },
-        { date: "Jul 10", pts: 45 },
-        { date: "Jul 15", pts: 40 },
-        { date: "Jul 20", pts: 48 },
-        { date: "Jul 25", pts: 52 },
-        { date: "Jul 30", pts: 50 },
-      ],
-      deploymentFrequencyTrend: [
-        { date: "Jul 01", deps: 3 },
-        { date: "Jul 05", deps: 4 },
-        { date: "Jul 10", deps: 5 },
-        { date: "Jul 15", deps: 2 },
-        { date: "Jul 20", deps: 6 },
-        { date: "Jul 25", deps: 4 },
-        { date: "Jul 30", deps: 5 },
-      ],
-      mttrTrend: [
-        { date: "Jul 01", mins: 35 },
-        { date: "Jul 05", mins: 28 },
-        { date: "Jul 10", mins: 22 },
-        { date: "Jul 15", mins: 19 },
-        { date: "Jul 20", mins: 18 },
-        { date: "Jul 25", mins: 16 },
-        { date: "Jul 30", mins: 15 },
-      ],
-      leadTimeTrend: [
-        { date: "Jul 01", hrs: 3.2 },
-        { date: "Jul 05", hrs: 2.8 },
-        { date: "Jul 10", hrs: 2.5 },
-        { date: "Jul 15", hrs: 2.1 },
-        { date: "Jul 20", hrs: 1.9 },
-        { date: "Jul 25", hrs: 1.8 },
-        { date: "Jul 30", hrs: 1.7 },
-      ],
-      bugTrends: [
-        { date: "Jul 01", opened: 5, resolved: 6 },
-        { date: "Jul 05", opened: 4, resolved: 5 },
-        { date: "Jul 10", opened: 3, resolved: 4 },
-        { date: "Jul 15", opened: 6, resolved: 7 },
-        { date: "Jul 20", opened: 2, resolved: 4 },
-        { date: "Jul 25", opened: 1, resolved: 3 },
-        { date: "Jul 30", opened: 2, resolved: 4 },
-      ],
-      engineeringScoreTrend: [
-        { date: "Jul 01", score: 81.0 },
-        { date: "Jul 05", score: 83.5 },
-        { date: "Jul 10", score: 85.0 },
-        { date: "Jul 15", score: 84.2 },
-        { date: "Jul 20", score: 87.0 },
-        { date: "Jul 25", score: 88.5 },
-        { date: "Jul 30", score: 89.2 },
-      ],
-    }),
+    queryFn: async () => {
+      const { data } = await apiClient.get("/analytics/trends", { params: { timeframe } });
+      return {
+        timeframe: data.timeframe,
+        velocityTrend: data.velocity_trend.map((v: any) => ({ date: v.date, pts: v.story_points })),
+        deploymentFrequencyTrend: data.deployment_frequency_trend.map((v: any) => ({ date: v.date, deps: v.deployments })),
+        mttrTrend: data.mttr_trend.map((v: any) => ({ date: v.date, mins: v.mttr_minutes })),
+        leadTimeTrend: data.lead_time_trend.map((v: any) => ({ date: v.date, hrs: v.lead_time_hours })),
+        bugTrends: data.bug_trends,
+        engineeringScoreTrend: data.engineering_score_trend,
+      };
+    },
   });
 
-  const handleExportCSV = () => {
-    window.open(`/api/v1/analytics/export/csv?timeframe=${timeframe}`, "_blank");
-  };
-
-  const handleExportPDF = () => {
-    window.open(`/api/v1/analytics/export/pdf?timeframe=${timeframe}`, "_blank");
+  const downloadReport = async (format: "csv" | "pdf") => {
+    const response = await apiClient.get("/analytics/export/" + format, {
+      params: { timeframe }, responseType: "blob",
+    });
+    const url = URL.createObjectURL(response.data);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "engineering_analytics_" + timeframe + "." + format;
+    link.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -121,14 +81,14 @@ export default function AnalyticsDashboardPage() {
 
           {/* Export Actions */}
           <button
-            onClick={handleExportCSV}
+            onClick={() => downloadReport("csv")}
             className="px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-800 hover:border-emerald-500/40 text-emerald-400 hover:text-emerald-300 text-xs font-semibold flex items-center gap-1.5 transition-all"
           >
             <FileSpreadsheet className="h-4 w-4" />
             Export CSV
           </button>
           <button
-            onClick={handleExportPDF}
+            onClick={() => downloadReport("pdf")}
             className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 transition-all shadow-lg shadow-indigo-600/20"
           >
             <FileText className="h-4 w-4" />
@@ -150,7 +110,7 @@ export default function AnalyticsDashboardPage() {
           </div>
 
           <div className="space-y-2 pt-2">
-            {analytics?.velocityTrend.map((v) => (
+            {analytics?.velocityTrend.map((v: any) => (
               <div key={v.date} className="space-y-1">
                 <div className="flex justify-between text-xs font-mono text-slate-400">
                   <span>{v.date}</span>
@@ -178,7 +138,7 @@ export default function AnalyticsDashboardPage() {
           </div>
 
           <div className="space-y-2 pt-2">
-            {analytics?.deploymentFrequencyTrend.map((d) => (
+            {analytics?.deploymentFrequencyTrend.map((d: any) => (
               <div key={d.date} className="space-y-1">
                 <div className="flex justify-between text-xs font-mono text-slate-400">
                   <span>{d.date}</span>
@@ -206,7 +166,7 @@ export default function AnalyticsDashboardPage() {
           </div>
 
           <div className="space-y-2 pt-2">
-            {analytics?.mttrTrend.map((m) => (
+            {analytics?.mttrTrend.map((m: any) => (
               <div key={m.date} className="space-y-1">
                 <div className="flex justify-between text-xs font-mono text-slate-400">
                   <span>{m.date}</span>
@@ -234,7 +194,7 @@ export default function AnalyticsDashboardPage() {
           </div>
 
           <div className="space-y-2 pt-2">
-            {analytics?.leadTimeTrend.map((l) => (
+            {analytics?.leadTimeTrend.map((l: any) => (
               <div key={l.date} className="space-y-1">
                 <div className="flex justify-between text-xs font-mono text-slate-400">
                   <span>{l.date}</span>
@@ -262,7 +222,7 @@ export default function AnalyticsDashboardPage() {
           </div>
 
           <div className="space-y-2 pt-2">
-            {analytics?.bugTrends.map((b) => (
+            {analytics?.bugTrends.map((b: any) => (
               <div key={b.date} className="space-y-1 text-xs font-mono">
                 <div className="flex justify-between text-slate-400">
                   <span>{b.date}</span>
@@ -291,7 +251,7 @@ export default function AnalyticsDashboardPage() {
           </div>
 
           <div className="space-y-2 pt-2">
-            {analytics?.engineeringScoreTrend.map((s) => (
+            {analytics?.engineeringScoreTrend.map((s: any) => (
               <div key={s.date} className="space-y-1">
                 <div className="flex justify-between text-xs font-mono text-slate-400">
                   <span>{s.date}</span>

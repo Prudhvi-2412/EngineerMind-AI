@@ -1,11 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
-import { TokenResponse, User, Organization } from "@/types/auth";
+import { TokenResponse } from "@/types/auth";
 
 export interface LoginParams {
   org_slug: string;
   email: string;
-  password: str;
+  password: string;
 }
 
 export interface RegisterParams {
@@ -13,7 +13,7 @@ export interface RegisterParams {
   org_slug: string;
   admin_email: string;
   admin_name: string;
-  password: str;
+  password: string;
 }
 
 export function useAuthMutations() {

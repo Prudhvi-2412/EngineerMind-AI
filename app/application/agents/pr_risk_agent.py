@@ -14,6 +14,7 @@ class PRRiskState(TypedDict):
     repo_name: str
     pr_title: str
     author_email: str
+    org_id: str
     additions: int
     deletions: int
     changed_files: int
@@ -39,15 +40,9 @@ async def node_fetch_blast_radius(state: PRRiskState) -> Dict[str, Any]:
     session: Optional[AsyncSession] = state.get("neo4j_session")
     if session:
         graph_repo = Neo4jGraphRepository(session)
-        blast_radius = await graph_repo.get_pr_blast_radius(state["pr_id"])
+        blast_radius = await graph_repo.get_pr_blast_radius(state["pr_id"], state.get("org_id"))
     else:
-        # Fallback heuristic if Neo4j session is detached
-        blast_radius = {
-            "touched_services": [state["repo_name"]],
-            "databases_at_risk": [],
-            "dependent_downstream_services": [],
-            "historical_incidents": []
-        }
+        blast_radius = {}
 
     return {"neo4j_blast_radius": blast_radius}
 
@@ -56,14 +51,21 @@ async def node_fetch_developer_history(state: PRRiskState) -> Dict[str, Any]:
     """
     Node 2: Evaluates developer historical tenure & change failure metrics
     """
-    # Simulated historical metrics computation
+    session: Optional[AsyncSession] = state.get("neo4j_session")
     history = {
         "author_email": state["author_email"],
-        "total_prs_merged": 48,
-        "historical_change_failure_rate": 0.02, # 2% CFR
-        "domain_experience_level": "Senior Lead",
-        "previous_incidents_caused": 0
+        "total_prs_merged": None,
+        "historical_change_failure_rate": None,
     }
+    if session:
+        result = await session.run(
+            """MATCH (d:Developer {email: $email, org_id: $org_id})-[:CREATED]->(pr:PullRequest)
+               RETURN count(pr) AS total_prs""",
+            email=state["author_email"], org_id=str(state["org_id"]),
+        )
+        record = await result.single()
+        if record:
+            history["total_prs_merged"] = record["total_prs"]
     return {"developer_history": history}
 
 
@@ -93,8 +95,8 @@ Historical Incidents on Touched Services: {blast_radius.get('historical_incident
 
 --- DEVELOPER HISTORY ---
 Author Email: {dev_history['author_email']}
-Historical Change Failure Rate: {dev_history['historical_change_failure_rate'] * 100}%
-Total Merged PRs: {dev_history['total_prs_merged']}
+Historical Change Failure Rate: {str(dev_history['historical_change_failure_rate']) if dev_history['historical_change_failure_rate'] is not None else 'not available'}
+Total Pull Requests in graph: {str(dev_history['total_prs_merged']) if dev_history['total_prs_merged'] is not None else 'not available'}
 
 Respond ONLY in valid JSON with the following key structure:
 {{
@@ -140,7 +142,7 @@ Respond ONLY in valid JSON with the following key structure:
                 {"category": "Code Churn", "detail": f"{state['additions']} additions, {state['deletions']} deletions"},
                 {"category": "Knowledge Graph", "detail": f"Services touched: {blast_radius.get('touched_services', [])}"}
             ],
-            "suggested_reviewers": ["sre-lead@company.com", "architecture-owner@company.com"]
+            "suggested_reviewers": []
         }
 
     return {

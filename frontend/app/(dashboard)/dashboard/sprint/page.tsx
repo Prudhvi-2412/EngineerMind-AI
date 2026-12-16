@@ -1,104 +1,12 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { Layers, TrendingUp, AlertOctagon, CheckCircle2, Lightbulb, ArrowUpRight } from "lucide-react";
+import { FormEvent, useState } from "react";
+import { apiClient } from "@/lib/api-client";
+import { Layers } from "lucide-react";
 
+type Result = { sprint_id: string; sprint_name: string; sprint_success_percentage: number; delay_probability: number; reasons: string[]; recommendations: string[] };
 export default function SprintDashboardPage() {
-  const { data: sprint, isLoading } = useQuery({
-    queryKey: ["sprint-prediction-data"],
-    queryFn: async () => ({
-      sprintId: "SPRINT-42",
-      sprintName: "Sprint 42 - Q3 Payment Engine Upgrade",
-      totalStoryPoints: 80.0,
-      completedStoryPoints: 32.0,
-      daysRemaining: 4,
-      historicalVelocity: 45.0,
-      requiredDailyVelocity: 12.0,
-      sprintSuccessPercentage: 62.5,
-      delayProbability: 37.5,
-      blockedTasksCount: 2,
-      blockedTasksDetails: [
-        { key: "ENG-104", summary: "Redis Cluster migration block", points: 5 },
-        { key: "ENG-109", summary: "Stripe API Webhook Signature validation", points: 8 },
-      ],
-      reasons: [
-        "Required daily velocity (12.0 pts/day) exceeds historical team baseline (4.5 pts/day).",
-        "Active blockages on 2 high-priority Jira tickets total 13 blocked story points.",
-      ],
-      recommendations: [
-        "Descope non-essential ticket ENG-112 to preserve core sprint release commitment.",
-        "Unblock Redis Cluster migration in SRE standup tomorrow.",
-      ],
-    }),
-  });
-
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-          <Layers className="h-6 w-6 text-indigo-400" />
-          Active Sprint Completion Prediction
-        </h1>
-        <p className="text-sm text-slate-400 mt-1">
-          AI Agent evaluating Jira burndown trajectory, velocity deficit ratio, and ticket blockages.
-        </p>
-      </div>
-
-      {/* Progress Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-        <div className="bg-slate-900/80 border border-slate-800 p-5 rounded-2xl space-y-2">
-          <span className="text-xs font-medium text-slate-400">Sprint Success Probability</span>
-          <h2 className="text-3xl font-bold text-emerald-400">{sprint?.sprintSuccessPercentage}%</h2>
-          <p className="text-xs text-slate-500">Days Remaining: {sprint?.daysRemaining} days</p>
-        </div>
-
-        <div className="bg-slate-900/80 border border-slate-800 p-5 rounded-2xl space-y-2">
-          <span className="text-xs font-medium text-slate-400">Delay Probability</span>
-          <h2 className="text-3xl font-bold text-amber-400">{sprint?.delayProbability}%</h2>
-          <p className="text-xs text-slate-500">Velocity Deficit: +7.5 pts/day needed</p>
-        </div>
-
-        <div className="bg-slate-900/80 border border-slate-800 p-5 rounded-2xl space-y-2">
-          <span className="text-xs font-medium text-slate-400">Story Points Completion</span>
-          <h2 className="text-3xl font-bold text-white">
-            {sprint?.completedStoryPoints} / {sprint?.totalStoryPoints}
-          </h2>
-          <p className="text-xs text-slate-500">Blocked Story Points: 13 pts</p>
-        </div>
-      </div>
-
-      {/* AI Reasons & Recommendations */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="bg-slate-900/80 border border-slate-800 p-6 rounded-2xl space-y-4">
-          <h3 className="font-bold text-white text-base flex items-center gap-2">
-            <AlertOctagon className="h-5 w-5 text-amber-400" />
-            AI Root Reasons for Risk
-          </h3>
-          <ul className="space-y-2.5 text-xs text-slate-300">
-            {sprint?.reasons.map((reason, i) => (
-              <li key={i} className="flex items-start gap-2 p-3 rounded-xl bg-slate-950 border border-slate-800/80">
-                <span className="h-1.5 w-1.5 rounded-full bg-amber-400 mt-1.5 shrink-0" />
-                <span>{reason}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <div className="bg-slate-900/80 border border-slate-800 p-6 rounded-2xl space-y-4">
-          <h3 className="font-bold text-white text-base flex items-center gap-2">
-            <Lightbulb className="h-5 w-5 text-indigo-400" />
-            AI Descoping & Action Plan
-          </h3>
-          <ul className="space-y-2.5 text-xs text-slate-300">
-            {sprint?.recommendations.map((rec, i) => (
-              <li key={i} className="flex items-start gap-2 p-3 rounded-xl bg-slate-950 border border-slate-800/80">
-                <ArrowUpRight className="h-4 w-4 text-emerald-400 shrink-0" />
-                <span>{rec}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
-    </div>
-  );
+  const [result, setResult] = useState<Result | null>(null); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
+  async function submit(e: FormEvent<HTMLFormElement>) { e.preventDefault(); setError(""); setResult(null); setBusy(true); const f = new FormData(e.currentTarget); try { const { data } = await apiClient.post("/agents/sprint-prediction/analyze", { sprint_id: f.get("id"), sprint_name: f.get("name"), total_story_points: Number(f.get("total")), completed_story_points: Number(f.get("completed")), days_remaining: Number(f.get("days")), historical_team_velocity: Number(f.get("velocity")), blocked_tasks_count: Number(f.get("blocked")), blocked_tasks_details: [] }); setResult(data); } catch { setError("Could not analyze sprint. Check your connection and ensure Jira data is connected."); } finally { setBusy(false); } }
+  return <main className="space-y-6 max-w-4xl"><header><h1 className="text-2xl font-bold text-white flex gap-2"><Layers className="text-indigo-400"/>Sprint completion prediction</h1><p className="text-sm text-slate-400 mt-2">Enter current sprint metrics. Connect Jira in workspace settings to populate these values from live data.</p></header><form onSubmit={submit} className="grid sm:grid-cols-2 gap-3 rounded-2xl border border-slate-800 bg-slate-900 p-5">{[["id","Sprint ID","SPRINT-1"],["name","Sprint name","Current sprint"],["total","Total story points","40"],["completed","Completed points","12"],["days","Days remaining","5"],["velocity","Historical velocity (points/sprint)","30"],["blocked","Blocked tasks count","0"]].map(([name,label,placeholder])=><label key={name} className="text-xs text-slate-300">{label}<input name={name} required placeholder={placeholder} type={name === "id" || name === "name" ? "text" : "number"} min="0" step="any" className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-white"/></label>)}<button disabled={busy} className="rounded-lg bg-indigo-600 px-4 py-2 text-white disabled:opacity-50">{busy ? "Analyzing…" : "Analyze sprint"}</button></form>{error && <p role="alert" className="text-rose-300">{error}</p>}{result && <section className="space-y-4 rounded-2xl border border-slate-800 bg-slate-900 p-5 text-slate-200"><h2 className="font-bold">{result.sprint_name} <span className="text-xs text-slate-400">({result.sprint_id})</span></h2><p>Success likelihood: {result.sprint_success_percentage}% · Delay probability: {result.delay_probability}%</p><h3 className="font-semibold">Assessment factors</h3><ul className="list-disc pl-5">{result.reasons.map((x,i)=><li key={i}>{x}</li>)}</ul><h3 className="font-semibold">Recommendations</h3><ul className="list-disc pl-5">{result.recommendations.map((x,i)=><li key={i}>{x}</li>)}</ul></section>}</main>;
 }

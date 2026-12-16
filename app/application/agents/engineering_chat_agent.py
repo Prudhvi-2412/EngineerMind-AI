@@ -1,16 +1,21 @@
 from typing import TypedDict, List, Dict, Any, Optional
+import re
 import json
+from sqlalchemy import select
 from langgraph.graph import StateGraph, END
 from langchain_core.messages import SystemMessage, HumanMessage
 from langchain_openai import ChatOpenAI
 from app.core.config import settings
 from app.infrastructure.persistence.neo4j.repositories.neo4j_graph_repository import Neo4jGraphRepository
 from neo4j import AsyncSession
+from app.infrastructure.persistence.postgres.models.engineering_event_model import EngineeringEventModel
+from app.infrastructure.persistence.postgres.models.github_models import RepositoryModel
 
 
 class EngineeringChatState(TypedDict):
     # Inputs
     user_query: str
+    org_id: Any
     chat_history: List[Dict[str, str]]
     neo4j_session: Optional[Any]
     db_session: Optional[Any]
@@ -56,51 +61,58 @@ async def node_retrieve_grounded_context(state: EngineeringChatState) -> Dict[st
 
     graph_context = {}
     evidence = []
+    db_session = state.get("db_session")
+    org_id = state.get("org_id")
+    query_lower = query.lower()
+    pr_match = re.search(r"\bPR[-# ]?(\d+)\b", query, re.IGNORECASE)
 
     if session:
         graph_repo = Neo4jGraphRepository(session)
-        # Fetch generic microservice & blast radius summary
-        try:
-            blast = await graph_repo.get_pr_blast_radius("PR-2048")
-            graph_context = blast
-            if blast.get("touched_services"):
-                evidence.append({
-                    "source": "Neo4j Knowledge Graph",
-                    "entity": "PullRequest:PR-2048",
-                    "fact": f"Touches microservices {blast.get('touched_services')} and databases {blast.get('databases_at_risk')}"
-                })
-        except Exception:
-            pass
+        if pr_match:
+            requested_pr_id = f"PR-{pr_match.group(1)}"
+            try:
+                blast = await graph_repo.get_pr_blast_radius(requested_pr_id, org_id)
+                if blast:
+                    graph_context = blast
+                    evidence.append({
+                        "source": "Neo4j Knowledge Graph",
+                        "entity": f"PullRequest:{requested_pr_id}",
+                        "fact": f"Touches {blast.get('touched_services', [])}; databases at risk: {blast.get('databases_at_risk', [])}; downstream services: {blast.get('dependent_downstream_services', [])}; related incidents: {blast.get('historical_incidents', [])}."
+                    })
+            except Exception:
+                pass
 
-    # Grounded evidence fallback / database facts
-    if category == "sprint":
-        evidence.append({
-            "source": "Jira Integration DB",
-            "entity": "Sprint:SPRINT-42",
-            "fact": "Total Story Points: 80.0, Completed: 32.0, Days Remaining: 4, Blocked Tickets: 2 (ENG-104, ENG-109)"
-        })
-    elif category == "incident":
-        evidence.append({
-            "source": "Prometheus & Grafana Telemetry",
-            "entity": "Service:payment-service",
-            "fact": "HTTP 5xx Error Rate spike to 6.2% and P99 latency 780ms following Deployment dep-904"
-        })
-    elif category == "architecture":
-        evidence.append({
-            "source": "Architecture Review Graph Engine",
-            "entity": "Repo:acme/billing-microservice",
-            "fact": "Technical Debt Score: 28.5/100, Clean Arch Score: 85.0%, 1 God Class detected (billing_monolith.py: 450 LOC)"
-        })
-    else:
-        evidence.append({
-            "source": "GitHub Integration Sync",
-            "entity": "Repo:acme/payment-service",
-            "fact": "Language: Python (FastAPI), Main Branch, 6 Active PRs, Health Score: 94%"
-        })
+    if db_session and org_id:
+        if category == "repository":
+            repos = (await db_session.execute(select(RepositoryModel).where(RepositoryModel.org_id == org_id))).scalars().all()
+            selected = [r for r in repos if r.full_name.lower() in query_lower or r.name.lower() in query_lower]
+            for repo in (selected or repos[:10]):
+                evidence.append({
+                    "source": "GitHub Repository Sync",
+                    "entity": f"Repository:{repo.full_name}",
+                    "fact": f"Default branch: {repo.default_branch}; language: {repo.language or 'not reported'}; visibility: {'private' if repo.is_private else 'public'}."
+                })
+        if category in {"incident", "sprint", "deployment"}:
+            sources = {"incident": ["prometheus", "grafana"], "sprint": ["jira"], "deployment": ["github", "prometheus", "grafana"]}[category]
+            events = (await db_session.execute(
+                select(EngineeringEventModel)
+                .where(EngineeringEventModel.org_id == org_id, EngineeringEventModel.source.in_(sources))
+                .order_by(EngineeringEventModel.created_at.desc()).limit(20)
+            )).scalars().all()
+            for event in events:
+                normalized = event.payload.get("normalized", event.payload.get("raw", event.payload))
+                evidence.append({
+                    "source": f"{event.source.title()} telemetry",
+                    "entity": event.event_type,
+                    "fact": json.dumps(normalized, default=str)[:1500]
+                })
+
+    if category == "architecture" and not evidence:
+        evidence.append({"source": "System data availability", "entity": "Architecture analysis", "fact": "No architecture analysis result is stored for this organization yet."})
 
     return {
         "retrieved_graph_context": graph_context,
-        "retrieved_db_context": {"intent": category},
+        "retrieved_db_context": {"intent": category, "organization_id": str(org_id) if org_id else None},
         "grounded_evidence": evidence
     }
 
@@ -159,7 +171,7 @@ Based on retrieved system facts:
 
     return {
         "assistant_response": ans_content,
-        "confidence_score": 98.5
+        "confidence_score": 0.0 if not evidence else 60.0
     }
 
 

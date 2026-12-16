@@ -11,7 +11,8 @@ export function OAuthButtons() {
   const handleOAuthClick = async (provider: "github" | "google" | "microsoft") => {
     try {
       setLoadingProvider(provider);
-      const state = Math.random().toString(36).substring(7);
+      const state = crypto.randomUUID();
+      sessionStorage.setItem("oauth_state", state);
       const { data } = await apiClient.get<{ url: string }>(`/auth/oauth/${provider}/url?state=${state}`);
       window.location.href = data.url;
     } catch (error) {

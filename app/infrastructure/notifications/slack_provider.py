@@ -2,6 +2,7 @@ import httpx
 from typing import Dict, Any, Optional
 from tenacity import retry, stop_after_attempt, wait_exponential
 from app.domain.interfaces.notification_provider import INotificationProvider
+from app.core.config import settings
 
 
 class SlackNotificationProvider(INotificationProvider):
@@ -10,10 +11,12 @@ class SlackNotificationProvider(INotificationProvider):
     """
 
     def __init__(self, webhook_url: Optional[str] = None):
-        self.webhook_url = webhook_url or "https://hooks.slack.com/services/mock/webhook"
+        self.webhook_url = webhook_url or settings.SLACK_WEBHOOK_URL
 
     @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=10))
     async def send_alert(self, title: str, message: str, severity: str, metadata: Optional[Dict[str, Any]] = None) -> bool:
+        if not self.webhook_url:
+            return False
         color = "#ef4444" if severity in ("HIGH", "CRITICAL") else ("#f59e0b" if severity == "MEDIUM" else "#10b981")
         
         payload = {
@@ -37,6 +40,8 @@ class SlackNotificationProvider(INotificationProvider):
 
     @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=2, max=10))
     async def send_report(self, report_title: str, report_markdown: str, recipient: str) -> bool:
+        if not self.webhook_url:
+            return False
         payload = {
             "text": f"📊 *{report_title}*\n\n{report_markdown}"
         }

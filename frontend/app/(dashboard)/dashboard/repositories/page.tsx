@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { apiClient } from "@/lib/api-client";
 import { FolderGit2, Search, GitBranch, ShieldCheck, Cpu, Code2 } from "lucide-react";
 
 export default function RepositoriesDashboardPage() {
@@ -9,41 +10,22 @@ export default function RepositoriesDashboardPage() {
 
   const { data: repos, isLoading } = useQuery({
     queryKey: ["repositories-list"],
-    queryFn: async () => [
-      {
-        id: "repo-1",
-        name: "acme/payment-service",
-        language: "Python (FastAPI)",
-        branch: "main",
-        activePRs: 6,
-        healthScore: 94,
-        microservice: "payment-service",
-        lastSync: "5 mins ago",
-      },
-      {
-        id: "repo-2",
-        name: "acme/auth-service",
-        language: "Go / TypeScript",
-        branch: "main",
-        activePRs: 2,
-        healthScore: 88,
-        microservice: "auth-service",
-        lastSync: "12 mins ago",
-      },
-      {
-        id: "repo-3",
-        name: "acme/billing-engine",
-        language: "Python",
-        branch: "master",
-        activePRs: 4,
-        healthScore: 91,
-        microservice: "billing-service",
-        lastSync: "1 min ago",
-      },
-    ],
+    queryFn: async () => {
+      const [{ data: repos }, { data: prs }] = await Promise.all([
+        apiClient.get("/github/repos"),
+        apiClient.get("/github/pull-requests"),
+      ]);
+      return repos.map((r: any) => ({
+        id: r.id, name: r.full_name, language: r.language || "Not reported",
+        branch: r.default_branch,
+        activePRs: prs.filter((p: any) => p.repo_id === r.id && p.state === "open").length,
+        healthScore: null, microservice: "Not mapped",
+        lastSync: new Date(r.created_at).toLocaleDateString(),
+      }));
+    },
   });
 
-  const filteredRepos = repos?.filter((r) =>
+  const filteredRepos = repos?.filter((r: any) =>
     r.name.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
@@ -74,7 +56,7 @@ export default function RepositoriesDashboardPage() {
 
       {/* Repo Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {filteredRepos?.map((repo) => (
+        {filteredRepos?.map((repo: any) => (
           <div
             key={repo.id}
             className="bg-slate-900/80 border border-slate-800 p-6 rounded-2xl space-y-4 hover:border-indigo-500/50 transition-all group"
@@ -85,11 +67,11 @@ export default function RepositoriesDashboardPage() {
                   {repo.name}
                 </h3>
                 <span className="text-xs text-slate-400 font-mono mt-0.5 block">
-                  Microservice: {repo.microservice}
+                  Service mapping: {repo.microservice}
                 </span>
               </div>
               <div className="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                {repo.healthScore}% Health
+                {repo.healthScore ?? "—"} Health
               </div>
             </div>
 

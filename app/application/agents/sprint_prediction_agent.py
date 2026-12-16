@@ -4,6 +4,7 @@ from langgraph.graph import StateGraph, END
 from langchain_core.messages import SystemMessage, HumanMessage
 from langchain_openai import ChatOpenAI
 from app.core.config import settings
+from app.application.agents.output_models import SprintOutput, validate_output
 
 
 class SprintPredictionState(TypedDict):
@@ -120,10 +121,7 @@ Respond ONLY in valid JSON:
             SystemMessage(content="You produce structured JSON sprint completion predictions."),
             HumanMessage(content=prompt)
         ])
-        content = response.content.strip()
-        if content.startswith("```json"):
-            content = content.split("```json")[1].split("```")[0].strip()
-        result = json.loads(content)
+        result = validate_output(response.content, SprintOutput)
     except Exception as e:
         # Fallback Evaluator if OpenAI API is offline
         if deficit > 1.5 or blocked_cnt >= 3:

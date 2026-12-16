@@ -2,18 +2,22 @@ import asyncio
 from datetime import datetime, timezone
 import uuid
 from typing import Dict, Any
+from datetime import timedelta
+from sqlalchemy import select, update
 from app.tasks.celery_app import celery_app
 from app.infrastructure.external.github_client import GitHubApiClient, RateLimitExceededException
 from app.infrastructure.persistence.postgres.connection import AsyncSessionLocal
 from app.infrastructure.persistence.postgres.repositories.postgres_github_repository import PostgresGithubRepository
 from app.infrastructure.persistence.postgres.repositories.postgres_event_repository import PostgresEventRepository
+from app.infrastructure.persistence.postgres.models.engineering_event_model import EngineeringEventModel
 from app.application.services.webhook_event_processor import WebhookEventProcessor
 from app.domain.entities.github import GithubRepository, GithubCommit, GithubPullRequest, GithubIssue
+from app.infrastructure.monitoring.collector_metrics import EVENTS_PROCESSED_TOTAL
 
 
 def run_async(coro):
     """Helper to run async code inside synchronous Celery worker task"""
-    return asyncio.get_event_loop().run_until_complete(coro)
+    return asyncio.run(coro)
 
 
 @celery_app.task(bind=True, max_retries=5, default_retry_delay=10)
@@ -37,21 +41,55 @@ def process_engineering_event_task(self, event_db_id_str: str):
 
             try:
                 processor = WebhookEventProcessor(session)
-                await processor.process(event_model.event_type, event_model.payload)
+                # Webhook ingestion stores the action-qualified type (for example
+                # pull_request.opened); the processor dispatches by base event.
+                if event_model.source == "github":
+                    base_event_type = event_model.event_type.split(".", 1)[0]
+                    await processor.process(base_event_type, event_model.payload)
                 await event_repo.update_status(event_uuid, "PROCESSED")
                 await session.commit()
+                EVENTS_PROCESSED_TOTAL.labels(source=event_model.source, status="PROCESSED").inc()
             except Exception as exc:
                 retries = self.request.retries + 1
                 if retries >= self.max_retries:
                     await event_repo.update_status(event_uuid, "FAILED", error_message=str(exc), retry_count=retries)
                     await session.commit()
+                    EVENTS_PROCESSED_TOTAL.labels(source=event_model.source, status="FAILED").inc()
                     raise exc
                 else:
-                    await event_repo.update_status(event_uuid, "RECEIVED", error_message=str(exc), retry_count=retries)
+                    await event_repo.update_status(event_uuid, "QUEUED", error_message=str(exc), retry_count=retries)
                     await session.commit()
                     raise self.retry(exc=exc, countdown=2 ** retries * 5)
 
     run_async(_execute())
+
+
+@celery_app.task
+def recover_unqueued_events_task():
+    """Requeue durable RECEIVED events left behind if broker publishing failed."""
+    async def _recover():
+        async with AsyncSessionLocal() as session:
+            cutoff = datetime.now(timezone.utc) - timedelta(seconds=45)
+            rows = await session.execute(select(EngineeringEventModel.id).where(
+                EngineeringEventModel.status == "RECEIVED", EngineeringEventModel.created_at < cutoff
+            ).order_by(EngineeringEventModel.created_at).limit(100))
+            queued = 0
+            for (event_id,) in rows.all():
+                claimed = await session.execute(update(EngineeringEventModel).where(
+                    EngineeringEventModel.id == event_id, EngineeringEventModel.status == "RECEIVED"
+                ).values(status="QUEUED"))
+                if claimed.rowcount:
+                    await session.commit()
+                    try:
+                        process_engineering_event_task.delay(str(event_id))
+                        queued += 1
+                    except Exception:
+                        await session.execute(update(EngineeringEventModel).where(EngineeringEventModel.id == event_id).values(status="RECEIVED"))
+                        await session.commit()
+                else:
+                    await session.rollback()
+            return queued
+    return run_async(_recover())
 
 
 @celery_app.task(bind=True, max_retries=5, default_retry_delay=60)

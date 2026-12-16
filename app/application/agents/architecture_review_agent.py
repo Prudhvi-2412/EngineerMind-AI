@@ -6,11 +6,13 @@ from langchain_openai import ChatOpenAI
 from app.core.config import settings
 from app.infrastructure.persistence.neo4j.repositories.neo4j_graph_repository import Neo4jGraphRepository
 from neo4j import AsyncSession
+from app.application.agents.output_models import ArchitectureOutput, validate_output
 
 
 class ArchitectureReviewState(TypedDict):
     # Inputs
     repo_name: str
+    org_id: str
     file_tree: List[str]
     dependencies: Dict[str, str]
     code_snippets: Dict[str, str]
@@ -36,20 +38,16 @@ async def node_analyze_coupling_and_cycles(state: ArchitectureReviewState) -> Di
     session: Optional[AsyncSession] = state.get("neo4j_session")
     
     circular_deps = []
-    coupling_data = {
-        "service_coupling_factor": 0.35, # Low-Medium coupling
-        "afferent_coupling": 4,
-        "efferent_coupling": 2,
-    }
+    coupling_data = {"service_coupling_factor": None, "afferent_coupling": None, "efferent_coupling": None}
 
     if session:
         # Query Neo4j for circular service dependencies: MATCH (a)-[:DEPENDS_ON]->(b)-[:DEPENDS_ON]->(a)
         cypher = """
-        MATCH (a:Microservice)-[:DEPENDS_ON]->(b:Microservice)-[:DEPENDS_ON]->(a:Microservice)
+        MATCH (a:Microservice {org_id: $org_id})-[:DEPENDS_ON]->(b:Microservice {org_id: $org_id})-[:DEPENDS_ON]->(a)
         RETURN a.name as service_a, b.name as service_b
         """
         try:
-            res = await session.run(cypher)
+            res = await session.run(cypher, org_id=state["org_id"])
             records = await res.data()
             for r in records:
                 circular_deps.append({"source": r["service_a"], "target": r["service_b"]})
@@ -86,7 +84,7 @@ async def node_detect_god_classes_and_solid(state: ArchitectureReviewState) -> D
             })
 
     # Clean Architecture compliance heuristic
-    clean_score = 90.0 if not god_classes else max(40.0, 90.0 - (len(god_classes) * 15.0))
+    clean_score = max(0.0, 100.0 - (len(god_classes) * 15.0)) if state.get("code_snippets") else None
 
     return {
         "god_classes": god_classes,
@@ -104,6 +102,9 @@ async def node_llm_architecture_report(state: ArchitectureReviewState) -> Dict[s
     god_classes = state["god_classes"]
     solid_violations = state["solid_violations"]
     clean_score = state["clean_arch_compliance_score"]
+
+    if not state.get("code_snippets"):
+        return {"tech_debt_score": 0.0, "architecture_report": "Insufficient evidence: no source files or dependency manifest were provided. No architecture score is available.", "recommendations": ["Connect a repository and provide source files and dependency manifests before scoring architecture."]}
 
     prompt = f"""
 You are the Chief Software Architect for EngineeringOS AI.
@@ -140,10 +141,7 @@ Respond ONLY in valid JSON:
             SystemMessage(content="You produce structured JSON architecture evaluation reports."),
             HumanMessage(content=prompt)
         ])
-        content = response.content.strip()
-        if content.startswith("```json"):
-            content = content.split("```json")[1].split("```")[0].strip()
-        result = json.loads(content)
+        result = validate_output(response.content, ArchitectureOutput)
     except Exception as e:
         # Fallback Evaluator if OpenAI API is offline
         calculated_debt = min(95.0, (len(god_classes) * 20.0) + (len(cycles) * 30.0) + (100.0 - clean_score))

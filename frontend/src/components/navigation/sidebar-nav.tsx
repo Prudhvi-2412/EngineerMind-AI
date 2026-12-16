@@ -7,6 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import {
   LayoutDashboard,
+  BarChart3,
+  Bot,
   FolderGit2,
   Users,
   GitPullRequest,

@@ -1,6 +1,8 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { apiClient } from "@/lib/api-client";
+import { useAuth } from "@/context/auth-context";
 import {
   TrendingUp,
   GitPullRequest,
@@ -13,37 +15,35 @@ import {
 } from "lucide-react";
 
 export default function OverviewDashboardPage() {
+  const { org } = useAuth();
   const { data: doraMetrics, isLoading: loadingDora } = useQuery({
     queryKey: ["dora-metrics-overview"],
     queryFn: async () => {
-      // Simulated live query response
+      const { data } = await apiClient.get("/analytics/trends", { params: { timeframe: "30d" } });
+      const deploymentCount = data.deployment_frequency_trend.reduce((sum: number, item: any) => sum + item.deployments, 0);
+      const leadTimes = data.lead_time_trend.map((item: any) => item.lead_time_hours);
+      const mttrs = data.mttr_trend.map((item: any) => item.mttr_minutes);
+      const average = (values: number[]) => values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
       return {
-        deploymentFrequency: { value: "4.2 / day", status: "ELITE", change: "+14%" },
-        leadTimeForChanges: { value: "1.8 hours", status: "ELITE", change: "-22%" },
-        meanTimeToRecovery: { value: "18 mins", status: "HIGH", change: "-35%" },
-        changeFailureRate: { value: "2.1%", status: "ELITE", change: "-1.2%" },
+        deploymentFrequency: { value: deploymentCount ? (deploymentCount / 30).toFixed(2) + " / day" : "No data", status: "Observed", change: "—" },
+        leadTimeForChanges: { value: average(leadTimes) == null ? "No data" : average(leadTimes)!.toFixed(2) + " hours", status: "Observed", change: "—" },
+        meanTimeToRecovery: { value: average(mttrs) == null ? "No data" : average(mttrs)!.toFixed(1) + " mins", status: "Observed", change: "—" },
+        changeFailureRate: { value: "Not available", status: "Not measured", change: "—" },
       };
     },
   });
 
   const { data: activeAlerts } = useQuery({
     queryKey: ["active-risk-alerts"],
-    queryFn: async () => [
-      {
-        id: "ALT-101",
-        title: "High Blast Radius PR Merged in auth-service",
-        severity: "HIGH",
-        timestamp: "10 mins ago",
-        affected: "auth-service, user-service",
-      },
-      {
-        id: "ALT-102",
-        title: "Sprint 42 Burndown Deficit (+2.4 pts/day needed)",
-        severity: "MEDIUM",
-        timestamp: "25 mins ago",
-        affected: "Sprint 42 - Q3 Engine",
-      },
-    ],
+    queryFn: async () => {
+      const { data } = await apiClient.get("/health/dashboard");
+      return data.recent_events
+        .filter((event: any) => ["prometheus", "grafana"].includes(event.source))
+        .map((event: any) => ({
+          id: event.event_id, title: event.event_type, severity: "OBSERVED",
+          timestamp: new Date(event.timestamp).toLocaleString(), affected: event.summary,
+        }));
+    },
   });
 
   return (
@@ -62,7 +62,7 @@ export default function OverviewDashboardPage() {
         </div>
         <div className="flex items-center gap-3">
           <div className="px-4 py-2 rounded-xl bg-slate-900/80 border border-slate-800 text-xs font-mono text-slate-300">
-            Org: <span className="text-indigo-400 font-bold">Acme-Corp</span>
+            Org: <span className="text-indigo-400 font-bold">{org?.slug || "workspace"}</span>
           </div>
         </div>
       </div>
@@ -146,7 +146,7 @@ export default function OverviewDashboardPage() {
           </div>
 
           <div className="space-y-3">
-            {activeAlerts?.map((alert) => (
+            {activeAlerts?.map((alert: any) => (
               <div
                 key={alert.id}
                 className="p-4 rounded-xl bg-slate-950 border border-slate-800/80 flex items-start justify-between gap-4 hover:border-slate-700 transition-all"
@@ -175,15 +175,15 @@ export default function OverviewDashboardPage() {
           <div className="space-y-3 text-xs">
             <div className="flex justify-between p-3 rounded-xl bg-slate-950 border border-slate-800">
               <span className="text-slate-400">Neo4j Nodes Synchronized</span>
-              <span className="font-bold text-white font-mono">1,420 Nodes</span>
+              <span className="font-bold text-white font-mono">Not reported</span>
             </div>
             <div className="flex justify-between p-3 rounded-xl bg-slate-950 border border-slate-800">
               <span className="text-slate-400">Relationships Index</span>
-              <span className="font-bold text-white font-mono">4,890 Edge Paths</span>
+              <span className="font-bold text-white font-mono">Not reported</span>
             </div>
             <div className="flex justify-between p-3 rounded-xl bg-slate-950 border border-slate-800">
               <span className="text-slate-400">Redis Queue Latency</span>
-              <span className="font-bold text-emerald-400 font-mono">1.2 ms</span>
+              <span className="font-bold text-slate-400 font-mono">Not reported</span>
             </div>
           </div>
         </div>

@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from typing import Dict, Any
 import uuid
 from app.domain.entities.telemetry_event import NormalizedEvent
+from app.core.config import settings
 
 
 class JiraCollector:
@@ -23,6 +24,8 @@ class JiraCollector:
             "assignee_email": fields.get("assignee", {}).get("emailAddress") if fields.get("assignee") else None,
             "reporter_email": fields.get("reporter", {}).get("emailAddress") if fields.get("reporter") else None,
             "project_key": fields.get("project", {}).get("key"),
+            "issue_type": fields.get("issuetype", {}).get("name"),
+            "story_points": fields.get(settings.JIRA_STORY_POINTS_FIELD),
         }
 
         return NormalizedEvent.create(

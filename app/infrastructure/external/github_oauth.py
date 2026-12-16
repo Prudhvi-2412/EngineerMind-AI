@@ -1,5 +1,6 @@
 from typing import Dict, Any
 import httpx
+from urllib.parse import urlencode
 from app.core.config import settings
 
 
@@ -10,10 +11,14 @@ class GitHubOAuthClient:
         self.redirect_uri = settings.GITHUB_REDIRECT_URI
 
     def get_login_url(self, state: str) -> str:
-        return (
-            f"https://github.com/login/oauth/authorize?"
-            f"client_id={self.client_id}&redirect_uri={self.redirect_uri}&scope=user:email&state={state}"
-        )
+        if not self.client_id:
+            raise ValueError("GitHub OAuth is not configured")
+        return "https://github.com/login/oauth/authorize?" + urlencode({
+            "client_id": self.client_id,
+            "redirect_uri": self.redirect_uri,
+            "scope": "user:email",
+            "state": state,
+        })
 
     async def get_user_info(self, code: str) -> Dict[str, Any]:
         async with httpx.AsyncClient() as client:
@@ -27,6 +32,7 @@ class GitHubOAuthClient:
                 },
                 headers={"Accept": "application/json"}
             )
+            token_res.raise_for_status()
             token_data = token_res.json()
             access_token = token_data.get("access_token")
             if not access_token:
@@ -39,6 +45,7 @@ class GitHubOAuthClient:
                     "Accept": "application/json"
                 }
             )
+            user_res.raise_for_status()
             user_data = user_res.json()
 
             # Get primary email if user's email is private
@@ -48,12 +55,15 @@ class GitHubOAuthClient:
                     "https://api.github.com/user/emails",
                     headers={"Authorization": f"Bearer {access_token}"}
                 )
+                emails_res.raise_for_status()
                 emails = emails_res.json()
                 for e in emails:
                     if e.get("primary"):
                         email = e.get("email")
                         break
 
+            if not email:
+                raise ValueError("GitHub account does not expose a verified email address")
             return {
                 "id": str(user_data.get("id")),
                 "email": email,

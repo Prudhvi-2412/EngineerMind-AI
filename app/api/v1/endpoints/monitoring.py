@@ -5,6 +5,8 @@ from app.core.metrics import get_prometheus_metrics_response
 from app.api.dependencies.database_deps import get_db
 from app.infrastructure.persistence.neo4j.connection import get_neo4j_session
 from neo4j import AsyncSession as Neo4jAsyncSession
+from redis.asyncio import Redis
+from app.core.config import settings
 
 router = APIRouter(tags=["Observability, Health Checks & Prometheus Metrics"])
 
@@ -50,6 +52,18 @@ async def readiness_check(
     except Exception:
         health_status["components"]["neo4j"] = "UNHEALTHY"
         health_status["status"] = "DEGRADED"
+
+    try:
+        redis_client = Redis.from_url(settings.REDIS_URL)
+        await redis_client.ping()
+        await redis_client.aclose()
+    except Exception:
+        health_status["components"]["redis"] = "UNHEALTHY"
+        health_status["status"] = "DEGRADED"
+
+    if health_status["status"] != "READY":
+        from fastapi import HTTPException
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=health_status)
 
     return health_status
 
